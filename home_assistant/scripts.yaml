@@ -1,0 +1,22 @@
+# =============================================================
+#  Operation: Porch Patrol — scripts.yaml additions
+# =============================================================
+# Merge this into your scripts.yaml. Just the Porch Patrol
+# script is included here.
+# -------------------------------------------------------------
+
+who_was_at_the_door:
+  alias: "🔔 Who Was at the Door"
+  description: >
+    Use this whenever the user asks who was at the door, who came to the
+    door, about doorbell visitors, or who visited today. Returns a spoken
+    summary of doorbell visitors detected in the last 24 hours with times
+    and descriptions.
+  mode: restart
+  sequence:
+  - action: shell_command.porch_patrol_read
+    response_variable: read_result
+  - variables:
+      summary: '{{ read_result.stdout | default('''') | trim }}'
+  - stop: done
+    response_variable: summary

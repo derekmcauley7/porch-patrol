@@ -1,0 +1,99 @@
+# =============================================================
+#  Operation: Porch Patrol — the main automation
+# =============================================================
+# Paste this into your automations.yaml (it's a list item, so
+# keep the leading "- id:" alignment consistent with the file).
+#
+# Replace <NABU_CASA_URL> with your Nabu Casa remote URL, e.g.
+#   https://xxxxxxxxxxxx.ui.nabu.casa
+# (used so the "View Image" notification action works remotely).
+#
+# Entity names to check for your setup:
+#   - binary_sensor.driveway_person_occupancy  (Frigate occupancy)
+#   - ai_task.ollama_vision_task                (HA AI Task entity)
+#   - input_text.last_porch_patrol_event_id     (helper, create it)
+#   - sensor.porch_patrol_visitors              (command_line sensor)
+#   - notify.mobile_app_<your_phone>            (your iOS app)
+# -------------------------------------------------------------
+
+- id: 'porch_patrol_main'
+  alias: "🔔 Operation: Porch Patrol"
+  description: >
+    Notify with full-scene snapshot + AI description when a person is
+    detected at the doorbell. Debounced off the occupancy sensor (3s).
+    One lightweight authenticated Frigate lookup for the event id, then
+    fetches the full (uncropped) snapshot via Frigate's public HA
+    notification endpoint, and uses HA's own AI Task (Ollama) to generate
+    the description.
+  triggers:
+  - entity_id: binary_sensor.driveway_person_occupancy
+    for:
+      seconds: 3
+    to: 'off'
+    trigger: state
+  actions:
+  - action: rest_command.frigate_login
+    response_variable: login_response
+  - variables:
+      cookie: '{{ (login_response.headers.get(''Set-Cookie'') or login_response.headers.get(''set-cookie'')
+        or '''').split('';'')[0].split(''='',1)[1] }}'
+  - action: rest_command.frigate_get_latest_event
+    data:
+      camera: doorbell
+      label: person
+      cookie: '{{ cookie }}'
+      zone: driveway
+    response_variable: latest_response
+  - variables:
+      event_id: '{{ latest_response.content[0].id }}'
+  - action: input_text.set_value
+    target:
+      entity_id: input_text.last_porch_patrol_event_id
+    data:
+      value: '{{ event_id }}'
+  - action: shell_command.frigate_ensure_snapshot_dir
+  - action: shell_command.frigate_save_full_snapshot
+    data:
+      event_id: '{{ event_id }}'
+  - action: shell_command.frigate_copy_snapshot_to_www
+    data:
+      event_id: '{{ event_id }}'
+  - action: shell_command.frigate_resize_snapshot
+    data:
+      event_id: '{{ event_id }}'
+  - action: ai_task.generate_data
+    data:
+      attachments:
+        media_content_id: media-source://media_source/local/frigate_snapshots/{{ event_id }}_small.jpg
+        media_content_type: image/jpeg
+      entity_id: ai_task.ollama_vision_task
+      instructions: Describe the people in the image.
+      task_name: Doorbell visitor description
+    response_variable: result
+    continue_on_error: true
+  - variables:
+      clean_desc: '{% set d = (result.data | default('''', true)) | trim if result
+        is defined else '''' %}{% if not d %}{% set d = ''Someone is at the door.''
+        %}{% elif d[:7] | lower == ''urn of '' %}{% set d = ''A '' ~ d[7:] %}{% elif
+        d[:4] | lower == ''urn '' %}{% set d = ''A '' ~ d[4:] %}{% endif %}{{ d }}'
+  - action: notify.mobile_app_<your_phone>
+    data:
+      data:
+        image: /local/frigate_snapshots/{{ event_id }}.jpg
+        actions:
+        - action: URI
+          title: View Image
+          uri: <NABU_CASA_URL>/local/frigate_snapshots/{{ event_id }}.jpg
+        url: /lovelace/living
+      message: '{{ clean_desc }}'
+      title: "🔔 Someone's at the Door!"
+  - action: shell_command.porch_patrol_log
+    continue_on_error: true
+    data:
+      desc: '{{ clean_desc }}'
+  - action: homeassistant.update_entity
+    continue_on_error: true
+    target:
+      entity_id: sensor.porch_patrol_visitors
+  max: 3
+  mode: queued

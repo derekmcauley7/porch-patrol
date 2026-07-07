@@ -1,0 +1,105 @@
+# =============================================================
+#  Operation: Porch Patrol — configuration.yaml additions
+# =============================================================
+# These are the blocks that need to exist in your main
+# configuration.yaml. If you already have some of these
+# top-level keys (e.g. `automation:`, `script:`), merge —
+# do NOT duplicate them (YAML forbids duplicate top-level keys).
+#
+# Replace every <PLACEHOLDER> before use. See secrets.yaml.example.
+# -------------------------------------------------------------
+
+# Loads default set of integrations. Do not remove.
+default_config:
+
+frontend:
+  themes: !include_dir_merge_named themes
+
+automation: !include automations.yaml
+script: !include scripts.yaml
+scene: !include scenes.yaml
+
+ffmpeg:
+
+logger:
+  default: warning
+  logs:
+    homeassistant.components.assist_pipeline: debug
+    homeassistant.components.voice_assistant: debug
+
+# -------------------------------------------------------------
+# Intent scripts — ALL intents must live under this ONE key.
+# YAML does not allow duplicate top-level keys, so if you have
+# other intents elsewhere, merge them into this single block.
+# -------------------------------------------------------------
+intent_script:
+  # Voice: "Who was at the door today?" (speaks + shows text)
+  WhoWasAtTheDoor:
+    speech:
+      text: >
+        {% set evts = state_attr('sensor.porch_patrol_visitors', 'events') %}
+        {% if not evts %}
+          No visitors have been detected at the door in the last 24 hours.
+        {% else %}
+          {% set n = evts | length %}
+          There {{ 'was 1 visitor' if n == 1 else 'were ' ~ n ~ ' visitors' }} at the door in the last 24 hours.
+          {% for e in evts %} At {{ e.time }}: {{ e.desc }}{% endfor %}
+        {% endif %}
+
+# -------------------------------------------------------------
+# Dashboard sensor: visitor list (state = count, attrs = events)
+# -------------------------------------------------------------
+command_line:
+  - sensor:
+      name: Porch Patrol Visitors
+      unique_id: porch_patrol_visitors
+      command: "python3 /config/scripts/porch_patrol_sensor.py"
+      value_template: "{{ value_json.state }}"
+      json_attributes:
+        - events
+        - markdown
+        - last_updated
+      scan_interval: 300      # safety-net poll every 5 min
+      command_timeout: 15
+
+# -------------------------------------------------------------
+# REST commands — talk to the Frigate API on the ZimaBoard.
+# Replace <FRIGATE_HOST> with your Frigate host/IP and
+# <FRIGATE_PORT> (default 8971 for HTTPS).
+# The login payload (username/password JSON) lives in secrets.yaml.
+# -------------------------------------------------------------
+rest_command:
+  frigate_login:
+    url: "https://<FRIGATE_HOST>:<FRIGATE_PORT>/api/login"
+    method: POST
+    verify_ssl: false
+    headers:
+      Content-Type: application/json
+    payload: !secret frigate_login_payload
+
+  frigate_get_event:
+    url: "https://<FRIGATE_HOST>:<FRIGATE_PORT>/api/events/{{ event_id }}"
+    method: GET
+    verify_ssl: false
+    headers:
+      Cookie: "frigate_token={{ cookie }}"
+
+  frigate_get_latest_event:
+    url: "https://<FRIGATE_HOST>:<FRIGATE_PORT>/api/events?camera={{ camera }}&label={{ label }}&zone={{ zone }}&limit=1"
+    method: GET
+    verify_ssl: false
+    headers:
+      Cookie: "frigate_token={{ cookie }}"
+
+# -------------------------------------------------------------
+# Shell commands — snapshot handling + logging helpers.
+# All scripts live in /config/scripts/ (see the scripts/ folder).
+# -------------------------------------------------------------
+shell_command:
+  porch_patrol_log: 'python3 /config/scripts/porch_patrol_log.py "{{ desc }}"'
+  porch_patrol_read: 'python3 /config/scripts/porch_patrol_read.py'
+  cleanup_porch_snapshots: find /config/www/ -name 'porch_*.jpg' -mmin +4320 -delete
+  frigate_ensure_snapshot_dir: 'mkdir -p /media/frigate_snapshots && mkdir -p /config/www/frigate_snapshots'
+  frigate_save_full_snapshot: 'curl -sf --retry 5 --retry-delay 1 --retry-all-errors "http://localhost:8123/api/frigate/notifications/{{ event_id }}/snapshot.jpg" -o "/media/frigate_snapshots/{{ event_id }}.jpg"'
+  frigate_copy_snapshot_to_www: 'cp "/media/frigate_snapshots/{{ event_id }}.jpg" "/config/www/frigate_snapshots/{{ event_id }}.jpg"'
+  frigate_resize_snapshot: 'python3 /config/scripts/resize_snapshot.py "{{ event_id }}"'

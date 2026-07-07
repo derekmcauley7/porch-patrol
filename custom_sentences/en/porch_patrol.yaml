@@ -1,0 +1,22 @@
+language: "en"
+intents:
+  WhoWasAtTheDoor:
+    data:
+      - sentences:
+          - "who was at [the] door [today]"
+          - "who is at [the] door [today]"
+          - "who's at [the] door [today]"
+          - "whose at [the] door [today]"
+          - "who came to [the] door [today]"
+          - "who's been at [the] door [today]"
+          - "who has been at [the] door [today]"
+          - "who visited [today]"
+          - "who was at the front door [today]"
+          - "any visitors [today]"
+          - "were there any visitors [today]"
+          - "did anyone come to [the] door [today]"
+          - "did anybody come to [the] door [today]"
+          - "has anyone been at [the] door [today]"
+          - "what happened at [the] door [today]"
+          - "show me who was at [the] door [today]"
+          - "porch patrol [summary]"
